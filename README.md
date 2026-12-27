@@ -2,8 +2,8 @@
 
 A Ruby client for the [Parakey API](https://api.parakey.co/). Each endpoint is one operation class that returns a
 [dry-monads](https://dry-rb.org/gems/dry-monads/) `Result`. The gem handles authentication, retries and response
-normalization. It does not depend on Rails, only on ActiveSupport and Faraday. Your app supplies the access token
-and the domain id.
+normalization. Your app supplies the access token and domain ID, verifies webhook deliveries and persists
+the results. Rails is not required.
 
 [Guestit](https://guestit.se) built it and runs it in production.
 
@@ -16,9 +16,12 @@ Requires Ruby 4.0 or later.
 gem 'parakey-client'
 ```
 
-Bundler loads it for you. Outside Bundler, `require 'parakey'`.
+Run `bundle install`. If your app does not use `Bundler.require`, load the client with `require 'parakey'`.
 
 ## Configuration
+
+Configure the client once before the first request. The environment variable names below are examples;
+the gem does not read them automatically. A real token reaches the live account.
 
 ```ruby
 Parakey.configure do |config|
@@ -48,38 +51,46 @@ else
 end
 ```
 
-`call` never raises. It returns `Success(value)` or `Failure(error)`. `call!` returns the `Success` and raises the
-error where `call` would return a `Failure`. Response bodies come back as hashes with symbol keys.
+`call` returns `Success(value)` or `Failure(error)`. `call!` raises the underlying error on failure but still
+returns a `Success` on success. Use `call!.value!` to get the value directly.
 
 The gem covers access grants (create, delete, index), accesses (`Keys::Index`), devices (`Locks::Index`, joining
 the accesses that reach each device), members (index, destroy) and access events (`AccessEvents::Normalize`, which
-maps one event-log item or webhook delivery to plain attributes). [CHANGELOG.md](CHANGELOG.md) lists every
-operation.
+maps one event-log item or webhook delivery to plain attributes).
+
+### Pagination
+
+Each index call returns one page. Keep `take` positive and advance `skip` by `take`: the wire page is
+`skip.div(take) + 1`, so `skip: 50, take: 100` still requests page one. `Members::Index` returns the
+provider's symbolized camelCase keys. `Keys::Index` defaults to enabled, API-accessible keys.
+`Locks::Index` fetches the matching keys for each page of devices and maps `batteryStatus` to a percentage
+(`high`/`medium`/`low`/`veryLow` → 100/75/50/25).
 
 ### Grants, keys and locks
 
 An access key (a grant) points at an access (a reusable key) and a user. A key with both `startDate` and
 `expirationDate` is time-controlled (`kind: 'tca'`); any other is permanent (`kind: 'regular'`). Creating a
-time-controlled grant without the window, or a permanent one with one, is refused before any request:
+time-controlled grant without the window, or a permanent one with one, is refused before any request.
+
+The following **issues access**. Use the `external_id` from `Keys::Index` as `access_id`, not the device ID.
 
 ```ruby
-Parakey::AccessGrants::Create.new.call(
+start_date = Time.now.utc + 1.hour
+grant = Parakey::AccessGrants::Create.new.call!(
   attributes: {
-    access_id: 'hJ7Jt5aPIL',
-    recipient_email: 'guest@example.com',
+    access_id: ENV.fetch('PARAKEY_ACCESS_ID'),
+    recipient_email: ENV.fetch('RECIPIENT_EMAIL'),
     kind: 'tca',
-    start_date: Time.utc(2026, 11, 10),
-    end_date: Time.utc(2026, 11, 12)
+    start_date: start_date,
+    end_date: start_date + 2.days
   }
-)
+).value!
 ```
 
 Parakey upserts an access key by access, user and window: re-creating an identical grant resolves to the existing
-key. Deletes answer 404 for an already-missing key or member, which the gem reads as success.
-
-Lists page 1-based with `page` and `limit` on the wire; the operations take `skip` and `take` and derive the page.
-`Keys::Index` is always filtered to API-enabled accesses; `Locks::Index` reports `batteryStatus` as a percentage
-(`high`/`medium`/`low`/`veryLow` → 100/75/50/25).
+key. Save `grant.fetch(:external_id)` for revocation. Before calling `AccessGrants::Delete` with
+`attributes: { external_id: grant.fetch(:external_id) }`, check that no other active grant depends on that
+key. Both grant and member removal treat an already-missing record (404) as success.
 
 ### Errors
 
@@ -91,9 +102,9 @@ Lists page 1-based with `page` and `limit` on the wire; the operations take `ski
 
 ### Retries and delivery
 
-Reads retry 429/502/503/504 and connection-level failures with backoff. A write never retries on a status, and a
-connection-level failure retries on reads only — `POST /access-keys` has no provider idempotency key. After a
-failed write:
+GET and DELETE retry 429/502/503/504 and transport failures with backoff. POST is sent once. This includes
+grant creation (`POST /access-keys`, no idempotency key) and member removal (`POST /members/delete`).
+After a failed write:
 
 ```ruby
 error.is_a?(Parakey::ApiError) && error.unapplied? # the write certainly did not take, so a retry is safe
@@ -105,20 +116,25 @@ retrying.
 ### Webhooks
 
 Parakey POSTs event-log items to your webhook URL with the account's webhook key in the `?token=` query parameter.
-Verify it in your app (a `secure_compare` against your stored key), then normalize the payload:
+Check the token against your stored webhook key using a constant-time comparison. Pass only the JSON body,
+not the query parameters: the gem retains the entire item in `metadata[:payload]`.
 
 ```ruby
-Parakey::AccessEvents::Normalize.new.call(item: params)
+require 'json'
+
+item = JSON.parse(request.body.read, symbolize_names: true)
+Parakey::AccessEvents::Normalize.new.call(item: item)
 # => Success({ external_id:, event_type:, occurred_at:, grant_external_id:, provider_lock_id:, access_id:, metadata: })
 ```
 
 A delivery gets six attempts over about five hours and is then dropped, and Parakey disables a webhook after 10
 failures in five days or 100 in a day. Dropped events can be recovered from `GET /event-logs`
-(`Accept-Version: 2.0`), polling by `createdAt`.
+(`Accept-Version: 2.0`), polling by `createdAt`. The host must fetch these events; the gem normalizes
+individual items but does not poll the event log.
 
 ## Type signatures
 
-The gem ships RBS for its public API in `sig/parakey.rbs`. `rbs collection install` picks it up from your
+The gem ships RBS for its public API in [sig/parakey.rbs](sig/parakey.rbs). `rbs collection install` picks it up from your
 `Gemfile.lock`, so Steep sees it with no extra setup.
 
 ## Development
@@ -130,9 +146,10 @@ bundle exec rspec       # specs only
 bundle exec rubocop -A  # autocorrect; review every change
 ```
 
-The specs run offline against recorded VCR cassettes in `spec/fixtures/cassettes`. Recording a new cassette needs
-live credentials for a Parakey account. Scrub the token, the domain id (the spec_helper filters handle both) and
-any real emails, names or unit identifiers from the cassette before you commit it — this repo is public.
+From the gem checkout, `bundle exec rspec spec/parakey/access_grants/create_spec.rb` exercises grant creation
+using VCR and WebMock without real credentials. Recording a new cassette needs authorization and live
+credentials. The [VCR filters](spec/spec_helper.rb) match the configured test values only. Check the token,
+domain ID, emails, names and unit identifiers are scrubbed before committing — this repo is public.
 
 ## Releasing
 

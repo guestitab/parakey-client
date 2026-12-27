@@ -18,8 +18,8 @@ unlock events delivered by webhook. This gem is its wire client; the host app ma
   `deviceIds: { in: [...] }` in the gem) and `orderBy=<field>:asc|desc`.
 - The endpoint reference is the apiDoc bundle `https://api-doc.parakey.co/assets/main.bundle.js` (search
   `url:"/event-logs"`); there is no rendered reference doc.
-- A write never retries on a response status; a read retries 429/502/503/504 with backoff, and a connection-level
-  failure retries on reads only — `POST /access-keys` has no provider idempotency key. After a failed write,
+- GET and DELETE retry 429/502/503/504 and transport failures with backoff. POST never retries: this covers
+  both `POST /access-keys` (no provider idempotency key) and `POST /members/delete`. After a failed write,
   `Parakey::ApiError#unapplied?` (a 4xx other than 408/409) means it did not land and a retry is safe; anything
   else leaves delivery unknown.
 
@@ -34,12 +34,13 @@ unlock events delivered by webhook. This gem is its wire client; the host app ma
 - `Locks::Index` joins `GET /devices` with `GET /accesses` filtered by `deviceIds[in]`, batched 500 at a time. The
   wire reports no device status; a listed device reads as online. `batteryStatus` maps `high`/`medium`/`low`/
   `veryLow` to 100/75/50/25 percent.
-- `GET /accesses` is always filtered to `allowedOrigins=api` and `enabled=true`: portal-created or disabled keys
-  never reach the host.
+- `Keys::Index` defaults to `allowedOrigins=api` and `enabled=true`. Explicit `filters:` override those defaults;
+  paging and `domainId` still come from `page_params`.
 
 ## Events
 
-- Parakey POSTs one event-log item to `/webhooks/parakey/event?token=<webhook_key>`. `Normalize` maps `activity`
+- The host chooses the webhook URL and authenticates `?token=<webhook_key>`. Pass only the symbolized event-log
+  item to `AccessEvents::Normalize`, never the query token. `Normalize` maps `activity`
   to `event_type` (the maintenance activities `calibrate`, `dfu` and `setTime` become `synced`), `timestamp` to
   `occurred_at`, and keeps the raw item under `metadata[:payload]`.
 - A webhook delivery gets six attempts over about five hours and is then dropped, and Parakey switches a webhook

@@ -14,27 +14,11 @@ description: "Add or change a Parakey endpoint: the wire operation in the parake
 
 ## Gem operation
 
-```ruby
-module Parakey
-  module AccessGrants
-    class Create
-      include Parakey::Operation
+Follow [AccessGrants::Create](../../../lib/parakey/access_grants/create.rb) for validation, request construction
+and the normalized return value.
 
-      # @rbs (attributes: ::Hash[::Symbol, untyped]) -> Dry::Monads::Result[::Hash[::Symbol, untyped]]
-      def call(attributes:)
-        argument! 'Access ID is required.' if attributes[:access_id].blank?
-
-        body = Parakey.request(:post, 'access-keys', params: payload(attributes))
-
-        Success(external_id: body.fetch(:id), metadata: { raw: body })
-      end
-    end
-  end
-end
-```
-
-- `#call` returns a `Dry::Monads::Result` and never raises; `#call!` unwraps and raises. Invoke with a fresh
-  instance: `Op.new.call(...)` / `Op.new.call!(...)`.
+- Invoke a fresh instance. `Op.new.call(...)` returns a `Dry::Monads::Result`; `Op.new.call!(...)` raises on
+  failure and returns the `Success` otherwise. Use `.value!` to extract its value.
 - Validate arguments up front with `argument!`, one guard per line, before any network call. A refusal is a
   sentence the host can show as it is.
 - `Parakey.request` owns the Faraday connection, retries, the `Access-Token` header and the `ApiError` wrap; an
@@ -52,50 +36,14 @@ end
 
 ## Spec
 
-```ruby
-RSpec.describe Parakey::AccessGrants::Create do
-  let(:result) { described_class.new.call(**args) }
-
-  let(:args) { { attributes: } }
-  let(:attributes) { { kind: 'regular', access_id:, recipient_email:, start_date: nil, end_date: nil } }
-
-  context 'with valid arguments', vcr: { cassette_name: 'access_keys/create' } do
-    it_behaves_like 'successful call', value_containing: -> { a_hash_including(external_id: 'G8qgAQSP9s') }
-  end
-
-  context 'when the connection fails during creation' do
-    let(:endpoint) { 'https://api.parakey.co/access-keys' }
-    let(:message) { 'creation connection failed' }
-
-    before do
-      stub_request(:post, endpoint).to_raise(Faraday::ConnectionFailed.new(message))
-
-      result
-    end
-
-    it_behaves_like 'failed call', failure_class: Faraday::ConnectionFailed
-
-    it 'does not retry the access-key creation' do
-      expect(WebMock).to have_requested(:post, endpoint).once
-    end
-  end
-
-  context 'with invalid arguments' do
-    context 'when the access_id is blank' do
-      let(:attributes) { super().merge(access_id: nil) }
-      let(:message) { 'Access ID is required.' }
-
-      it_behaves_like 'failed call', failure_class: Parakey::ArgumentError
-    end
-  end
-end
-```
+Use the [creation spec](../../../spec/parakey/access_grants/create_spec.rb) for cassette-matching arguments,
+`value_containing:` matchers and a WebMock connection failure that verifies the POST was sent once.
 
 - Stack: RSpec + VCR + WebMock, offline. Mirror the source tree: `spec/parakey/<resource>/<action>_spec.rb`,
   cassettes in `spec/fixtures/cassettes/<wire-name>/...` (the cassette keeps the wire path's name, e.g.
   `access_keys/` for `AccessGrants`).
 - Cover blank-argument refusals, the happy path against a cassette or an exact WebMock stub (status, body and
-  content type mirror the transport) and the absence of retries on a write. Status refusals and `unapplied?` are
+  content type mirror the transport) and the absence of retries on a POST. Status refusals and `unapplied?` are
   covered once in `spec/parakey_spec.rb`; an operation spec does not repeat them.
 - Cassette recording makes live Parakey calls and needs the owner's go-ahead first. An unmatched
   VCR interaction is evidence of request drift until a comparison of method, path, query, body and response
@@ -106,6 +54,6 @@ end
 ## Verify
 
 ```bash
-bundle exec rspec spec/parakey/<resource>/<action>_spec.rb
+bundle exec rspec spec/parakey/access_grants/create_spec.rb  # substitute the changed operation's spec
 bundle exec rake   # spec + rubocop
 ```

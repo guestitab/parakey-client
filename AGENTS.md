@@ -8,7 +8,7 @@ access token and the domain id via `Parakey.configure`. README is the public gui
 
 - `lib/parakey/client.rb` is the module-level wire API: `Parakey.connection`, `Parakey.request`, the retry policy,
   the `Access-Token` auth header and the `ApiError` wrap. `lib/parakey/operation.rb` is the monadic base (`#call`
-  returns a Result, `#call!` unwraps/raises).
+  returns a Result, `#call!` raises on failure and `#call!.value!` extracts the success value).
 - One operation per file in `lib/parakey/<resource>/<action>.rb`, namespaced `Parakey::<Resource>::<Action>`. The
   public API is declared in `sig/parakey.rbs`.
 
@@ -31,8 +31,8 @@ access token and the domain id via `Parakey.configure`. README is the public gui
 
 - Operations: `Parakey::<Resource>::<Action>`, `include Parakey::Operation`, `def call(...)`, return
   `Dry::Monads::Result`, invoke with a fresh instance (`Op.new.call(...)` / `Op.new.call!(...)`).
-- Validate arguments up front with `argument!` (e.g. `argument! access_id: :required`), one guard per line, before
-  any network call.
+- Validate arguments before any network call, one guard per line (e.g.
+  `argument! 'Access ID is required.' if attributes[:access_id].blank?`).
 - Keep all HTTP and response normalization in `Parakey`'s module functions and the operations; never leak wire
   decisions past the operation boundary.
 - No `Rails`, no app constants: the gem stays framework-free (host injects config). ActiveSupport core extensions
@@ -47,8 +47,8 @@ access token and the domain id via `Parakey.configure`. README is the public gui
 - An operation spec sets `let(:result) { described_class.new.call(**args) }` and asserts through the
   `successful call` (`value:` or `value_containing:`) and `failed call` (`failure_class:`, optional `let(:message)`)
   shared examples.
-- Configure `Parakey` in the `spec_helper` `before` hook with the cassette-matching test credentials
-  (`[PARAKEY_TOKEN]`, `[PARAKEY_DOMAIN_ID]`).
+- [spec_helper](spec/spec_helper.rb) sets fake credentials before each example. `[PARAKEY_TOKEN]` and
+  `[PARAKEY_DOMAIN_ID]` are cassette placeholders, not configuration values.
 - Mirror the source tree: `spec/parakey/<resource>/<action>_spec.rb`.
 - This repo is public: scrub real emails, names and unit identifiers from a cassette before committing it.
 
