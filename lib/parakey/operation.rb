@@ -1,7 +1,6 @@
 module Parakey
-  # Shared monadic contract for the client operations: #call returns a Result,
-  # #call! unwraps it and raises the underlying failure. An error raised inside
-  # #call becomes Failure(error), mirroring the host's operation base.
+  # #call wraps StandardError in Failure. #call! raises the failure but returns
+  # the Success unchanged; use .value! to extract the value.
   module Operation
     def self.included(base)
       base.include Dry::Monads[:result]
@@ -29,7 +28,7 @@ module Parakey
       raise Parakey::ArgumentError, message
     end
 
-    # Lists page 1-based by page and limit on the wire; the operations take an item offset.
+    # Parakey returns a whole page. A skip between page boundaries selects the page containing that offset.
     # @rbs (::Integer skip, ::Integer take) -> ::Hash[::Symbol, untyped]
     def page_params(skip, take)
       argument! 'Take must be a positive number.' unless take.to_i.positive?

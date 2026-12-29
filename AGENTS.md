@@ -50,7 +50,8 @@ access token and the domain id via `Parakey.configure`. README is the public gui
 - [spec_helper](spec/spec_helper.rb) sets fake credentials before each example. `[PARAKEY_TOKEN]` and
   `[PARAKEY_DOMAIN_ID]` are cassette placeholders, not configuration values.
 - Mirror the source tree: `spec/parakey/<resource>/<action>_spec.rb`.
-- This repo is public: scrub real emails, names and unit identifiers from a cassette before committing it.
+- Recording requires approval. The VCR filters match test values only. This repo is public: scrub the live token,
+  domain ID, emails, names and unit identifiers before committing a cassette.
 
 ## Commits and pull requests
 

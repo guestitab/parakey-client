@@ -1,8 +1,8 @@
 module Parakey
   BASE_URL = 'https://api.parakey.co/'.freeze #: ::String
 
-  # Access-key POSTs create grants without a provider idempotency key, so a write
-  # never retries; reads retry on a status or a connection-level failure.
+  # Only GET and DELETE retry. Access-key creation has no idempotency key,
+  # and member removal also uses POST, not DELETE.
   RETRY_OPTIONS = {
     max: 3,
     interval: 0.5,

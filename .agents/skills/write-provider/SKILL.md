@@ -26,9 +26,9 @@ and the normalized return value.
   `accepted_statuses: [404]`. A list operation takes `skip:` and `take:` and passes `page_params(skip, take)`, which
   refuses a non-positive `take` and builds `domainId`, `limit` and the 1-based `page`.
 - Normalize the response inside the operation (snake_case keys; kinds and statuses from the
-  `Parakey::AccessGrants` constants) so the host reads one shape. The two deliberate exceptions are
-  `Members::Index`, which returns the raw wire items, and `AccessEvents::Normalize`, which keeps the raw item
-  under `metadata[:payload]`.
+  `Parakey::AccessGrants` constants) so the host reads one shape. `Members::Index` returns raw wire items.
+  `AccessGrants::Create` keeps the raw response under `metadata[:raw]` and `AccessEvents::Normalize` keeps
+  the event under `metadata[:payload]`.
 - A non-idempotent write sends once: the retry middleware retries only `get` and `delete`. After a failed write, `ApiError#unapplied?` separates "did not land"
   from "delivery unknown" — the host records an explicit state and reconciles by exact provider identity before
   retrying.
@@ -42,14 +42,14 @@ Use the [creation spec](../../../spec/parakey/access_grants/create_spec.rb) for 
 - Stack: RSpec + VCR + WebMock, offline. Mirror the source tree: `spec/parakey/<resource>/<action>_spec.rb`,
   cassettes in `spec/fixtures/cassettes/<wire-name>/...` (the cassette keeps the wire path's name, e.g.
   `access_keys/` for `AccessGrants`).
-- Cover blank-argument refusals, the happy path against a cassette or an exact WebMock stub (status, body and
-  content type mirror the transport) and the absence of retries on a POST. Status refusals and `unapplied?` are
-  covered once in `spec/parakey_spec.rb`; an operation spec does not repeat them.
+- Cover invalid arguments, the happy path against a cassette or an exact WebMock stub (status, body and
+  content type mirror the transport), endpoint-specific responses such as an accepted 404 and the absence
+  of retries on a POST. Keep shared status and `unapplied?` cases in `spec/parakey_spec.rb`.
 - Cassette recording makes live Parakey calls and needs the owner's go-ahead first. An unmatched
   VCR interaction is evidence of request drift until a comparison of method, path, query, body and response
-  envelope explains it. After authorized recording, keep only the interactions the spec uses; the `spec_helper`
-  filters replace the token and domain id with `[PARAKEY_TOKEN]` / `[PARAKEY_DOMAIN_ID]`, and scrub any real
-  emails, names or unit identifiers from the cassette before committing — this repo is public.
+  envelope explains it. After authorized recording, keep only the interactions the spec uses. Replace the live
+  token and domain id with `[PARAKEY_TOKEN]` and `[PARAKEY_DOMAIN_ID]`; the filters in `spec_helper` match
+  test values only. Scrub real emails, names and unit identifiers before committing — this repo is public.
 
 ## Verify
 

@@ -1,8 +1,8 @@
 module Parakey
   module Members
     # Lists the domain's members, one page per call, items in the wire's own
-    # shape (symbolized camelCase keys). Wire filters merge in verbatim, e.g.
-    # { status: 'emailProblem' } for members whose invitation email bounced.
+    # shape (symbolized camelCase keys). Filters such as { status: 'emailProblem' }
+    # for bounced invitations cannot override the domain or paging.
     class Index
       include Parakey::Operation
 

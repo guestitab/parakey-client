@@ -1,8 +1,8 @@
 module Parakey
   module Keys
-    # Lists the domain's accesses (the reusable "keys" a grant points at),
-    # restricted to API-enabled ones. Extra wire filters merge in verbatim, e.g.
-    # { deviceIds: { in: [...] } }.
+    # Lists the domain's accesses (the reusable "keys" a grant points at).
+    # Filters can override the API origin and enabled defaults, but domain and
+    # paging always come from page_params.
     class Index
       include Parakey::Operation
 

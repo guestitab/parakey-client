@@ -8,9 +8,7 @@ Dir[File.expand_path('support/**/*.rb', __dir__)].each { |file| require file }
 # The time zone the cassettes were recorded in, so Time.zone.local builds the same instants.
 Time.zone = 'Europe/Stockholm'
 
-# Fake real-looking credentials, filtered into the cassettes' placeholders
-# (ported from core's spec/support/vcr.rb, where the account's access token and
-# domain id were scrubbed to [PARAKEY_TOKEN] and [PARAKEY_DOMAIN_ID]).
+# The cassette filters match these test values, not credentials from a live account.
 PARAKEY_TEST_CREDENTIALS = {
   access_token: 'test-access-token',
   domain_id: 'test-domain-id'
